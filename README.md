@@ -21,10 +21,17 @@ flowchart LR
     X -->|trimmed context fixes it| C[buried context]
     X -->|nothing fixes it| M[decoder]
     S & R & Y & C & M --> Q[lora-plan<br/>gradient sensitivity → LoraConfig]
-    classDef probe fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef plan fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef input fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    classDef tool fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    classDef probe fill:#e0e7ff,stroke:#4f46e5,color:#312e81
+    classDef fix fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef train fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    class D input
+    class L,P tool
     class X probe
-    class Q plan
+    class S,R,Y,C fix
+    class M,Q train
+    linkStyle default stroke:#94a3b8,stroke-width:1.5px
 ```
 
 - **`lint`** checks the schema statically and needs no model. It flags:
