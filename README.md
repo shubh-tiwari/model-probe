@@ -21,8 +21,10 @@ flowchart LR
     X -->|trimmed context fixes it| C[buried context]
     X -->|nothing fixes it| M[decoder]
     S & R & Y & C & M --> Q[lora-plan<br/>gradient sensitivity → LoraConfig]
-    style X fill:rgba(37,99,235,0.12),stroke:#2563eb
-    style Q fill:rgba(234,88,12,0.12),stroke:#ea580c
+    classDef probe fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef plan fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    class X probe
+    class Q plan
 ```
 
 - **`lint`** checks the schema statically and needs no model. It flags:
