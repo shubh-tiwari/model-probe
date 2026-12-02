@@ -84,3 +84,32 @@ def batches(ds: Dataset, processor, budget: Budget | None, device: str, limit: i
         enc["labels"] = labels.to(device)
         out.append(enc)
     return out
+
+
+def prompt_inputs(ds: Dataset, it: Item, processor, budget: Budget | None, device) -> dict:
+    """Tokenized prompt (no answer) ready for generate()."""
+    import torch
+
+    head = processor.apply_chat_template(_messages(ds, it, False), tokenize=False, add_generation_prompt=True)
+    if it.image:
+        img = page(it)
+        img = resize_to_budget(img, budget) if budget else img
+        enc = processor(text=[head], images=[img], return_tensors="pt")
+    else:
+        enc = getattr(processor, "tokenizer", processor)(head, return_tensors="pt", add_special_tokens=False)
+    return {k: v.to(device) for k, v in enc.items() if isinstance(v, torch.Tensor)}
+
+
+def generate(model, processor, ds: Dataset, it: Item, budget: Budget | None, max_new_tokens: int = 512) -> tuple[str, float]:
+    """Greedy decode; returns (text, milliseconds)."""
+    import time
+
+    import torch
+
+    enc = prompt_inputs(ds, it, processor, budget, next(model.parameters()).device)
+    t0 = time.perf_counter()
+    with torch.no_grad():
+        out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False)
+    ms = (time.perf_counter() - t0) * 1000
+    tok = getattr(processor, "tokenizer", processor)
+    return tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True), ms

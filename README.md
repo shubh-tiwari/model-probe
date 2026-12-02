@@ -41,13 +41,22 @@ flowchart LR
   - deep nesting, and dates or amounts with no format.
 - **`budget`** works out the visual tokens per page and which fields fall below ~8 px tall after the resize. It also catches a server `max_pixels` that would resize again, and requests that won't fit `max_model_len`.
 - **`pareto`** sweeps `max_pixels` against field-level F1 and TTFT, then picks the smallest budget within tolerance of the best F1.
-- **`diagnose`** re-asks every field the model gets wrong under targeted changes and attributes the failure to whichever change fixes it. It also measures format failures: free-form replies that aren't clean JSON.
+- **`diagnose`** re-asks every field the model gets wrong under targeted changes and attributes the failure to whichever change fixes it. It also measures:
+  - format failures: free-form replies that aren't clean JSON;
+  - what structured output costs in TTFT: grammar compile on the first request for a schema, then constrained vs free.
 - **`lora-plan`** measures the relative gradient norm and gradient stable rank for every `nn.Linear` on your data. It uses these, together with the diagnosis, to:
   - choose which module kinds and layers to adapt;
   - size `r`;
   - decide whether to train the projector fully.
 
   `--verify` short-trains three configs (the recommendation, `q_proj`+`v_proj`, and all-linear) and compares held-out loss, so the advice comes with evidence.
+
+**Before you ship a checkpoint**
+
+- **`run`** scores one checkpoint and saves every field's outcome. Each field is tagged with slices: document type, dense layout, small text after resizing, long context, numeric, date, inside an array, optional, plus your own `meta.tags`.
+- **`diff`** compares two runs slice by slice and lists the fields that flipped, e.g. `line_items.3.amount 1806.05 → 1306.05`. Two checkpoints with the same overall score can fail in different places, and this shows where. It exits 1 when a slice drops, so it can gate CI.
+- **`merge-check`** compares the adapter as trained against `merge_and_unload()`, an optional int8 copy, and any other checkpoint such as your FP8 or AWQ export. It reports gold-token NLL, top-1 agreement and KL against the adapter, plus a field-level `diff` of greedy outputs.
+- **`sample`** picks a stratified 50–200 item probe set from a large dataset. Every slice bucket is represented, and items a previous run failed are preferred. This lets `diagnose`, `pareto` and `lora-plan` finish in minutes.
 
 ## Quickstart
 
@@ -66,6 +75,11 @@ model-probe pareto   my-set --backend http://localhost:8000/v1 --model Qwen/Qwen
 model-probe diagnose my-set --backend http://localhost:8000/v1 --model Qwen/Qwen2.5-VL-3B-Instruct --tokens 1024 --out diag.json
 uv add "model-probe[torch] @ git+https://github.com/shubh-tiwari/model-probe"
 model-probe lora-plan my-set --model Qwen/Qwen2.5-VL-3B-Instruct --diagnosis diag.json --verify
+
+model-probe run  my-set --backend http://localhost:8000/v1 --model ckpt-a --out a.json
+model-probe run  my-set --backend http://localhost:8000/v1 --model ckpt-b --out b.json
+model-probe diff a.json b.json
+model-probe merge-check my-set --model Qwen/Qwen2.5-VL-3B-Instruct --adapter ./lora --quantize int8
 ```
 
 The `demo` backend is a toy reader, there only so the commands can be tried without a GPU.
@@ -82,6 +96,18 @@ Put an `items.jsonl` in a directory, with a `schema.json` (or a `schema` path on
 ```
 
 `bboxes` (in pixels) and `evidence` (substrings of `text`) are optional. They enable the crop and trim checks in `diagnose`.
+
+## Layout
+
+```
+model_probe/
+  core/       dataset, scoring, slices, visual-token math, request runner
+  backends/   OpenAI-compatible endpoint, demo reader
+  checks/     lint, budget                 (no model)
+  probes/     pareto, diagnose, run, diff, sample, grammar
+  lora/       lora-plan, merge-check       (torch extra)
+  synthetic/  demo dataset
+```
 
 ## Dev
 

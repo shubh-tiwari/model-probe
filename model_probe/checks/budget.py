@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from PIL import Image
 
 from ..core.dataset import Dataset
+from ..core.slices import text_heights
 from ..core.vision import Budget, scale_for, smart_resize, visual_tokens
 
 
@@ -29,11 +30,7 @@ class BudgetReport:
         return sum(self.tokens) / len(self.tokens) if self.tokens else 0.0
 
 
-def field_heights(item) -> dict[str, float]:
-    """Native text height per field: from meta.text_px if present, else ~70% of the box height."""
-    out = {k: (b[3] - b[1]) * 0.7 for k, b in item.bboxes.items()}
-    out.update(item.meta.get("text_px", {}))
-    return out
+field_heights = text_heights
 
 
 def check(ds: Dataset, budget: Budget, server_max_pixels: int | None = None, max_model_len: int | None = None,

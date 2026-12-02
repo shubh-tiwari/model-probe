@@ -32,3 +32,6 @@ dev = [
 
 [project.scripts]
 model-probe = "model_probe.cli:main"
+
+[tool.uv.build-backend]
+module-root = ""

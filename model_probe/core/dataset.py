@@ -29,6 +29,8 @@ class Item:
     evidence: dict[str, str] = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
     schema: dict | None = None  # per-item override of the dataset schema
+    schema_name: str | None = None  # stem of the item's schema file, e.g. "invoice"
+    raw: dict = field(default_factory=dict, repr=False)  # the line as loaded, for `sample`
 
     @property
     def kind(self) -> str:
@@ -62,6 +64,7 @@ def load_dataset(path: str | Path, schema: str | Path | None = None) -> Dataset:
             image=(root / d["image"]) if d.get("image") else None, text=d.get("text"),
             bboxes=d.get("bboxes", {}), evidence=d.get("evidence", {}), meta=d.get("meta", {}),
             schema=schemas.setdefault(d["schema"], json.loads((root / d["schema"]).read_text())) if d.get("schema") else None,
+            schema_name=Path(d["schema"]).stem if d.get("schema") else None, raw=d,
         ))
     schema_path = Path(schema) if schema else root / "schema.json"
     return Dataset(root, items, json.loads(schema_path.read_text()) if schema_path.exists() else None)

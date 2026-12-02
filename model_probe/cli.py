@@ -109,7 +109,12 @@ def cmd_diagnose(a) -> int:
     from .core.dataset import load_dataset
     from .probes.diagnose import STAGES, diagnose
     ds = load_dataset(a.data, a.schema)
-    d = asyncio.run(diagnose(ds, _backend(a), a.tokens, _factor(a), a.hires_mult, a.max_probes))
+    backend = _backend(a)
+    grammar = []
+    if not a.no_grammar:  # before diagnose, so the first constrained call per schema is still cold
+        from .probes.grammar import grammar_cost
+        grammar = asyncio.run(grammar_cost(ds, backend, Budget.from_tokens(a.tokens, _factor(a))))
+    d = asyncio.run(diagnose(ds, backend, a.tokens, _factor(a), a.hires_mult, a.max_probes))
     print(f"{ds.root} · backend {a.backend}{' (toy reader, not a model)' if a.backend == 'demo' else ''}"
           f" · {len(ds.items)} items · {d.fields_total} fields")
     print(f"at {a.tokens} visual tokens: field F1 {d.base['f1']:.3f} (precision {d.base['precision']:.3f}, recall {d.base['recall']:.3f})\n")
@@ -128,7 +133,116 @@ def cmd_diagnose(a) -> int:
         print("\nwhat to do:")
         for line in d.advice:
             print(f"  • {line}")
-    _write(a.out, d.to_json())
+    if grammar:
+        print("\nstructured-output latency (TTFT, sequential):")
+        rows = [["schema", "cold", "warm", "free", "grammar compile", "constrained cost"]]
+        for g in grammar:
+            rows.append([g.schema, f"{g.cold_ms:,.0f} ms", f"{g.warm_ms:,.0f} ms", f"{g.free_ms:,.0f} ms",
+                         f"{g.compile_ms:+,.0f} ms", f"{g.constrained_ms:+,.0f} ms"])
+        print(_table(rows))
+    out = d.to_json()
+    out["grammar"] = [{**g.__dict__, "compile_ms": g.compile_ms, "constrained_ms": g.constrained_ms} for g in grammar]
+    _write(a.out, out)
+    return 0
+
+
+def _label(a) -> str:
+    return a.label or (a.model or a.backend).rstrip("/").rsplit("/", 1)[-1]
+
+
+def cmd_run(a) -> int:
+    from .core.dataset import load_dataset
+    from .probes.run import run_set, save, slice_table, summary
+    ds = load_dataset(a.data, a.schema)
+    b = Budget.from_tokens(a.tokens, _factor(a))
+    r = asyncio.run(run_set(ds, _backend(a), b, not a.free, _label(a), {"model": a.model}))
+    save(r, a.out)
+    s = summary(r)
+    print(f"{r['label']}: field accuracy {s['accuracy']:.3f} on {s['fields']} fields, valid JSON {s['valid_json']:.0%}, "
+          f"TTFT p50 {s['ttft_p50']:,.0f} ms\n")
+    rows = [["slice", "fields", "accuracy"]]
+    for name, t in slice_table(r).items():
+        rows.append([name, str(t["n"]), f"{t['accuracy']:.3f}"])
+    print(_table(rows))
+    print(f"\nwrote {a.out}")
+    return 0
+
+
+def _print_diff(d, top: int = 8) -> None:
+    sa, sb = d.summary_a, d.summary_b
+    print(f"{d.a} → {d.b}: accuracy {sa['accuracy']:.3f} → {sb['accuracy']:.3f} ({sb['accuracy'] - sa['accuracy']:+.3f}), "
+          f"valid JSON {sa['valid_json']:.0%} → {sb['valid_json']:.0%}, {len(d.broke)} broke, {len(d.fixed)} fixed\n")
+    rows = [["slice", "fields", d.a[:18], d.b[:18], "delta", "broke", "fixed"]]
+    for r in d.slices:
+        rows.append([r.slice, str(r.n), f"{r.before:.3f}", f"{r.after:.3f}", f"{r.delta:+.3f}", str(r.broke), str(r.fixed)])
+    print(_table(rows))
+    if d.broke:
+        print(f"\nbroke (first {min(top, len(d.broke))}):")
+        for f in d.broke[:top]:
+            print(f"  {f.item}:{f.field}  gold {f.gold!r}  {f.before!r} → {f.after!r}")
+    if d.unmatched:
+        print(f"\n{d.unmatched} item(s) present in only one run were ignored")
+
+
+def cmd_diff(a) -> int:
+    from .probes.diff import diff
+    from .probes.run import load
+    d = diff(load(a.a), load(a.b))
+    _print_diff(d, a.top)
+    _write(a.json, d.to_json())
+    bad = d.regressions(a.fail_under, a.min_fields)
+    if bad:
+        print(f"\n✖ {len(bad)} slice(s) dropped by ≥{a.fail_under:.3f}: " + ", ".join(r.slice for r in bad))
+        return 1
+    return 0
+
+
+def cmd_sample(a) -> int:
+    from .core.dataset import load_dataset
+    from .probes.run import load
+    from .probes.sample import stratify, write_subset
+    ds = load_dataset(a.data, a.schema)
+    run_file = load(a.run) if a.run else None
+    items, buckets = stratify(ds, a.n, Budget.from_tokens(a.tokens, _factor(a)), run_file, a.hard, a.seed)
+    out = write_subset(ds, items, a.out, a.copy)
+    rows = [["bucket", "available", "chosen"]]
+    for k, (n_all, n_pick) in buckets.items():
+        rows.append([k, str(n_all), str(n_pick)])
+    print(_table(rows))
+    hard = sum(1 for it in items if run_file and any(
+        x["id"] == it.id and any(f["status"] != "correct" for f in x["fields"].values()) for x in run_file["items"]))
+    print(f"\n{len(items)} of {len(ds.items)} items → {out}/" + (f" ({hard} with failures in {a.run})" if run_file else ""))
+    return 0
+
+
+def cmd_merge_check(a) -> int:
+    try:
+        from .lora.merge_check import merge_check
+    except ImportError as e:
+        raise SystemExit(f"merge-check needs the torch extra ({e})")
+    from .core.dataset import load_dataset
+    from .probes.run import save
+    ds = load_dataset(a.data, a.schema)
+    b = Budget.from_tokens(a.tokens, _factor(a)) if a.tokens else None
+    vs = merge_check(a.model, a.adapter, ds, b, a.quantize, a.compare, a.max_new_tokens, a.limit, a.device, a.dtype)
+    rows = [["variant", "gold NLL", "top-1 agree", "mean KL", "max KL", "field acc", "valid JSON"]]
+    from .probes.run import summary
+    for v in vs:
+        s = summary(v.run)
+        rows.append([v.name, f"{v.tokens.nll:.4f}", f"{v.tokens.top1_agree:.1%}", f"{v.tokens.kl:.2e}",
+                     f"{v.tokens.max_kl:.2e}", f"{s['accuracy']:.3f}", f"{s['valid_json']:.0%}"])
+    print(f"{a.model} + {a.adapter} · {len(vs[0].run['items'])} items\n")
+    print(_table(rows))
+    for v in vs[1:]:
+        print(f"\n— adapter vs {v.name}")
+        _print_diff(v.diff_vs_adapter, a.top)
+        for n in v.notes:
+            print(f"  note: {n}")
+    if a.out:
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        for v in vs:
+            save(v.run, Path(a.out) / f"{v.name.replace(':', '_').replace('/', '_')}.json")
+        print(f"\nrun files in {a.out}/ (compare any two with `model-probe diff`)")
     return 0
 
 
@@ -238,7 +352,50 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--hires-mult", type=int, default=4)
     p.add_argument("--max-probes", type=int, default=24, help="crop/trim probes per item")
     p.add_argument("--out", help="write the diagnosis JSON (feed it to lora-plan)")
+    p.add_argument("--no-grammar", action="store_true", help="skip the structured-output latency check")
     p.set_defaults(fn=cmd_diagnose)
+
+    p = sub.add_parser("run", help="score a checkpoint and save every field's outcome with slices")
+    data_args(p), vision_args(p), backend_args(p)
+    p.add_argument("--tokens", type=int, default=1024, help="visual budget")
+    p.add_argument("--free", action="store_true", help="free-form decoding instead of schema-constrained")
+    p.add_argument("--label", help="name for this run (default: model name)")
+    p.add_argument("--out", required=True, help="run file to write")
+    p.set_defaults(fn=cmd_run)
+
+    p = sub.add_parser("diff", help="compare two run files: per-slice deltas and fields that flipped")
+    p.add_argument("a"), p.add_argument("b")
+    p.add_argument("--top", type=int, default=8, help="flipped fields to list")
+    p.add_argument("--fail-under", type=float, default=0.05, help="exit 1 if any slice drops by this much")
+    p.add_argument("--min-fields", type=int, default=5, help="ignore slices smaller than this")
+    p.add_argument("--json", help="write the diff to this file")
+    p.set_defaults(fn=cmd_diff)
+
+    p = sub.add_parser("sample", help="stratified probe set from a large dataset")
+    data_args(p), vision_args(p)
+    p.add_argument("--n", type=int, default=100)
+    p.add_argument("--out", required=True, help="new dataset dir")
+    p.add_argument("--run", help="run file; failing items are preferred")
+    p.add_argument("--hard", type=float, default=0.5, help="share of each bucket taken from failing items")
+    p.add_argument("--tokens", type=int, default=1024, help="visual budget used for the small-text slice")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--copy", action="store_true", help="copy images/schemas instead of pointing at the source")
+    p.set_defaults(fn=cmd_sample)
+
+    p = sub.add_parser("merge-check", help="adapter vs merged vs quantized: token drift and field flips (needs [torch])")
+    data_args(p), vision_args(p)
+    p.add_argument("--model", required=True, help="base model id or path")
+    p.add_argument("--adapter", required=True, help="PEFT adapter dir or hub id")
+    p.add_argument("--quantize", choices=["int8"], help="also test a dynamic-int8 copy of the merge (CPU)")
+    p.add_argument("--compare", help="another checkpoint to test against the adapter (e.g. your FP8/AWQ export)")
+    p.add_argument("--tokens", type=int, help="visual budget (default: native)")
+    p.add_argument("--limit", type=int, default=32)
+    p.add_argument("--max-new-tokens", type=int, default=512)
+    p.add_argument("--top", type=int, default=8)
+    p.add_argument("--device")
+    p.add_argument("--dtype", default="bfloat16")
+    p.add_argument("--out", help="dir for per-variant run files")
+    p.set_defaults(fn=cmd_merge_check)
 
     p = sub.add_parser("lora-plan", help="gradient sensitivity per module -> LoraConfig (needs [torch])")
     data_args(p), vision_args(p)

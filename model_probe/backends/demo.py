@@ -60,8 +60,11 @@ class DemoBackend:
 
     name = "demo"
 
-    def __init__(self, ms_per_visual_token: float = 0.35, ms_per_text_token: float = 0.05):
+    def __init__(self, ms_per_visual_token: float = 0.35, ms_per_text_token: float = 0.05,
+                 grammar_compile_ms: float = 180.0, constrained_overhead_ms: float = 6.0):
         self.ms_v, self.ms_t = ms_per_visual_token, ms_per_text_token
+        self.compile_ms, self.constrained_ms = grammar_compile_ms, constrained_overhead_ms
+        self._compiled: set[str] = set()
 
     async def extract(self, req: Request) -> Reply:
         from ..checks.schema_lint import ordering_traps
@@ -109,6 +112,10 @@ class DemoBackend:
         vt = req.meta.get("visual_tokens", 0)
         tt = len(render_prompt(req)) // 4
         ttft = 60 + vt * self.ms_v + tt * self.ms_t
+        if req.constrained and req.schema is not None:
+            key = json.dumps(req.schema, sort_keys=True)
+            ttft += self.constrained_ms + (0 if key in self._compiled else self.compile_ms)
+            self._compiled.add(key)
         return Reply(text_out, ttft, ttft + len(text_out) // 4 * 12, tt + vt, vt or None)
 
     @staticmethod
