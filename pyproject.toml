@@ -1,0 +1,34 @@
+[project]
+name = "model-probe"
+version = "0.1.0"
+description = "Find where a VLM or LLM loses accuracy, which LoRA modules to adapt, and the smallest token budget that holds accuracy"
+readme = "README.md"
+authors = [
+    { name = "Shubham Tiwari" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.4",
+]
+
+[project.optional-dependencies]
+torch = [
+    "peft>=0.22.0",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "transformers>=5.25.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.14,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[project.scripts]
+model-probe = "model_probe.cli:main"
