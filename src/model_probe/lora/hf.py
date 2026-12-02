@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import json
 
-from .data import Dataset, Item
-from .runner import page
-from .vision import Budget, resize_to_budget
+from ..core.dataset import Dataset, Item
+from ..core.runner import page
+from ..core.vision import Budget, resize_to_budget
 
 
 def device_default() -> str:
@@ -45,7 +45,7 @@ def load(model_id: str, device: str | None = None, dtype: str = "bfloat16"):
 
 
 def _messages(ds: Dataset, it: Item, with_answer: bool) -> list[dict]:
-    from .backends import Request, render_prompt
+    from ..backends import Request, render_prompt
 
     prompt = render_prompt(Request(item=it, prompt=ds.prompt, schema=it.schema or ds.schema, text=it.text))
     if it.image:

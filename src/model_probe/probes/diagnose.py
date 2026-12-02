@@ -17,10 +17,11 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 
-from .backends import Backend
-from .data import Dataset, FieldScore
-from .runner import Result, build, run
-from .vision import Budget
+from ..backends import Backend
+from ..core.dataset import Dataset
+from ..core.scoring import FieldScore
+from ..core.runner import Result, build, run
+from ..core.vision import Budget
 
 STAGES = ["schema_order", "resolution", "layout", "context", "decoder", "unprobed"]
 

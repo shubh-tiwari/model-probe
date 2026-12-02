@@ -5,10 +5,11 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass
 
-from .backends import Backend
-from .data import Dataset, FieldScore
-from .runner import build, pct, run
-from .vision import Budget
+from ..backends import Backend
+from ..core.dataset import Dataset
+from ..core.scoring import FieldScore
+from ..core.runner import build, pct, run
+from ..core.vision import Budget
 
 DEFAULT_TOKENS = [256, 512, 768, 1024, 1536, 2048, 3072, 4096]
 

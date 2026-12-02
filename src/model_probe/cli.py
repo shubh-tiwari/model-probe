@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from .vision import FACTORS, Budget
+from .core.vision import FACTORS, Budget
 
 
 def _table(rows: list[list[str]]) -> str:
@@ -41,7 +41,7 @@ def _write(path: str | None, obj) -> None:
 
 
 def cmd_demo(a) -> int:
-    from .demo import write_demo
+    from .synthetic.generate import write_demo
     out = write_demo(a.out)
     print(f"wrote a synthetic calibration set to {out}/ (invoices, ID-card-like pages, long memos)")
     print(f"try:  model-probe lint {out}/schemas/invoice.json")
@@ -50,7 +50,7 @@ def cmd_demo(a) -> int:
 
 
 def cmd_lint(a) -> int:
-    from .schema_lint import lint, token_estimate, unwrap
+    from .checks.schema_lint import lint, token_estimate, unwrap
     worst = 0
     for f in a.files:
         doc = json.loads(Path(f).read_text())
@@ -66,8 +66,8 @@ def cmd_lint(a) -> int:
 
 
 def cmd_budget(a) -> int:
-    from .budget import check
-    from .data import load_dataset
+    from .checks.budget import check
+    from .core.dataset import load_dataset
     ds = load_dataset(a.data, a.schema)
     f = _factor(a)
     b = Budget(a.max_pixels, factor=f) if a.max_pixels else Budget.from_tokens(a.tokens, f)
@@ -85,8 +85,8 @@ def cmd_budget(a) -> int:
 
 
 def cmd_pareto(a) -> int:
-    from .data import load_dataset
-    from .pareto import recommend, sweep
+    from .core.dataset import load_dataset
+    from .probes.pareto import recommend, sweep
     ds = load_dataset(a.data, a.schema)
     tokens = [int(x) for x in a.tokens.split(",")] if a.tokens else None
     f = _factor(a)
@@ -106,8 +106,8 @@ def cmd_pareto(a) -> int:
 
 
 def cmd_diagnose(a) -> int:
-    from .data import load_dataset
-    from .diagnose import STAGES, diagnose
+    from .core.dataset import load_dataset
+    from .probes.diagnose import STAGES, diagnose
     ds = load_dataset(a.data, a.schema)
     d = asyncio.run(diagnose(ds, _backend(a), a.tokens, _factor(a), a.hires_mult, a.max_probes))
     print(f"{ds.root} · backend {a.backend}{' (toy reader, not a model)' if a.backend == 'demo' else ''}"
@@ -134,10 +134,10 @@ def cmd_diagnose(a) -> int:
 
 def cmd_lora_plan(a) -> int:
     try:
-        from . import hf, sensitivity
+        from .lora import hf, sensitivity
     except ImportError as e:
         raise SystemExit(f"lora-plan needs the torch extra: uv add 'model-probe[torch]' ({e})")
-    from .data import load_dataset
+    from .core.dataset import load_dataset
     ds = load_dataset(a.data, a.schema)
     diagnosis = json.loads(Path(a.diagnosis).read_text()) if a.diagnosis else None
     model, processor = hf.load(a.model, a.device, a.dtype)

@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
-from .data import Dataset
-from .vision import Budget, scale_for, smart_resize, visual_tokens
+from ..core.dataset import Dataset
+from ..core.vision import Budget, scale_for, smart_resize, visual_tokens
 
 
 @dataclass

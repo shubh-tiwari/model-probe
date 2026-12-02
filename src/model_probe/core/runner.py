@@ -7,8 +7,9 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-from .backends import Backend, Reply, Request
-from .data import Dataset, FieldScore, Item, parse_json, score, strict_json
+from ..backends import Backend, Reply, Request
+from .dataset import Dataset, Item
+from .scoring import FieldScore, parse_json, score, strict_json
 from .vision import Budget, crop_to, resize_to_budget, scale_for, visual_tokens
 
 

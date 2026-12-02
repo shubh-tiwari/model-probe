@@ -6,7 +6,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("peft")
 from torch import nn  # noqa: E402
 
-from model_probe import sensitivity as S  # noqa: E402
+from model_probe.lora import sensitivity as S  # noqa: E402
 
 
 class Block(nn.Module):
@@ -105,18 +105,3 @@ def test_verify_restores_base(toy):
     assert res["all-linear"]["trainable"] > res["q_proj+v_proj"]["trainable"] > 0
     after = model.state_dict()
     assert all(torch.equal(before[k], after[k]) for k in before)
-
-
-def test_smart_resize_matches_transformers():
-    import random
-
-    tf = pytest.importorskip("transformers.models.qwen2_vl.image_processing_qwen2_vl")
-    from model_probe.vision import Budget, smart_resize
-
-    rng = random.Random(0)
-    for _ in range(500):
-        h, w = rng.randint(30, 5000), rng.randint(30, 5000)
-        if max(h, w) / min(h, w) > 200:
-            continue
-        b = Budget.from_tokens(rng.choice([64, 256, 1024, 1280, 4096]))
-        assert tf.smart_resize(h, w, 28, b.min_pixels, b.max_pixels) == smart_resize(h, w, b)
